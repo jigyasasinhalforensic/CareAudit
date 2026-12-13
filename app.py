@@ -9,7 +9,7 @@ from pydantic import BaseModel
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
-# Helper & safety notice in English and Hindi
+# Clear helper & safety notice in English and Hindi
 DISCLAIMER_TEXT = {
     "English": (
         "**Helper & Guidance Only:** CareAudit is an informational tool to help you spot "
@@ -116,8 +116,22 @@ def update_disclaimer(language: str) -> str:
     return DISCLAIMER_TEXT[language]
 
 
+# Minimalist light sand ivory & muted terracotta palette
+care_theme = gr.themes.Soft(
+    primary_hue=gr.themes.Color(
+        c50="#fdf8f6", c100="#f9ebe6", c200="#f2d5cb", c300="#e6b4a3",
+        c400="#d68b72", c500="#c26347", c600="#a84d33", c700="#8c3d27",
+        c800="#733322", c900="#5e2c1f", c950="#33140c",
+    ),
+    neutral_hue=gr.themes.Color(
+        c50="#fcfbf9", c100="#f7f4ee", c200="#ede8dd", c300="#dfd7c6",
+        c400="#c7bca6", c500="#aba088", c600="#8c816a", c700="#6e6452",
+        c800="#544c3e", c900="#3d372d", c950="#211d18",
+    ),
+)
+
 # Build the pure-Python webpage UI with Gradio
-with gr.Blocks(title="CareAudit — Hospital Bill & Claim Helper", theme=gr.themes.Soft()) as demo:
+with gr.Blocks(title="CareAudit — Hospital Bill & Claim Helper", theme=care_theme) as demo:
     gr.Markdown("# CareAudit\n### Hospital Bill & Insurance Claim Helper")
 
     lang_toggle = gr.Radio(
