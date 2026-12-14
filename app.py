@@ -6,7 +6,6 @@ import tempfile
 import threading
 import time
 import gradio as gr
-import webview
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -16,11 +15,12 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-# Load GEMINI_API_KEY from your local .env file
+# Load GEMINI_API_KEY from local .env (on Windows) or Hugging Face Secrets (on cloud)
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 MODEL_NAME = "gemini-3.5-flash-lite"
+IS_CLOUD = bool(os.getenv("SPACE_ID"))  # Automatically True when running on Hugging Face Spaces
 
 DISCLAIMER_TEXT = {
     "English": (
@@ -99,7 +99,6 @@ def format_cards(report: AuditReport | None, lang: str) -> str:
 
 
 def build_pdf_report(report: AuditReport | None) -> str | None:
-    """Generates a clean, printable A4 PDF summary for the hospital billing desk."""
     if report is None:
         return None
 
@@ -196,7 +195,6 @@ def build_pdf_report(report: AuditReport | None) -> str | None:
 
 
 def save_pdf_native(pdf_path: str | None) -> str:
-    """Opens a native Windows Save As dialog inside the desktop window."""
     if not pdf_path or not os.path.exists(pdf_path):
         return "⚠️ Please check a bill first to generate a report."
 
@@ -205,6 +203,7 @@ def save_pdf_native(pdf_path: str | None) -> str:
         default_dir = os.path.expanduser("~")
 
     try:
+        import webview
         if webview.windows:
             save_target = webview.windows[0].create_file_dialog(
                 webview.SAVE_DIALOG,
@@ -222,7 +221,6 @@ def save_pdf_native(pdf_path: str | None) -> str:
     except Exception:
         pass
 
-    # Fallback: save directly into the user's Downloads folder if dialog isn't available
     fallback_path = os.path.join(default_dir, "CareAudit_Report.pdf")
     shutil.copyfile(pdf_path, fallback_path)
     return f"✅ **Saved PDF Report to:** `{fallback_path}`"
@@ -231,10 +229,11 @@ def save_pdf_native(pdf_path: str | None) -> str:
 def analyze_bill(file_path: str, language: str):
     if not os.getenv("GEMINI_API_KEY"):
         return (
-            "**Setup Needed:** Add your `GEMINI_API_KEY` inside the `.env` file and restart CareAudit.",
+            "**Setup Needed:** Add your `GEMINI_API_KEY` in Settings → Secrets (or `.env`) and restart CareAudit.",
             None,
             None,
             gr.update(visible=False),
+            gr.update(visible=False, value=None),
             "",
         )
     if not file_path:
@@ -243,6 +242,7 @@ def analyze_bill(file_path: str, language: str):
             None,
             None,
             gr.update(visible=False),
+            gr.update(visible=False, value=None),
             "",
         )
 
@@ -279,16 +279,18 @@ def analyze_bill(file_path: str, language: str):
             formatted,
             report,
             pdf_path,
-            gr.update(visible=bool(pdf_path)),
+            gr.update(visible=bool(pdf_path) and not IS_CLOUD),
+            gr.update(visible=bool(pdf_path) and IS_CLOUD, value=pdf_path),
             "",
         )
     except Exception as e:
         return (
             f"**Error analyzing document:** `{e}`\n\n"
-            "Check that your `GEMINI_API_KEY` in `.env` is valid and you have an internet connection.",
+            "Check that your `GEMINI_API_KEY` is valid and you have an internet connection.",
             None,
             None,
             gr.update(visible=False),
+            gr.update(visible=False, value=None),
             "",
         )
 
@@ -332,9 +334,15 @@ with gr.Blocks(title="CareAudit", theme=care_theme) as demo:
     audit_btn = gr.Button("Check Bill / बिल की जाँच करें", variant="primary")
     result_output = gr.Markdown()
 
+    # Desktop native save button
     save_pdf_btn = gr.Button(
         "Save PDF Report / पीडीएफ रिपोर्ट सेव करें",
         variant="secondary",
+        visible=False,
+    )
+    # Web/Cloud direct download button (used on Hugging Face Spaces)
+    web_download_btn = gr.DownloadButton(
+        label="Download PDF Report / पीडीएफ रिपोर्ट डाउनलोड करें",
         visible=False,
     )
     save_status = gr.Markdown()
@@ -342,7 +350,7 @@ with gr.Blocks(title="CareAudit", theme=care_theme) as demo:
     audit_btn.click(
         fn=analyze_bill,
         inputs=[file_input, lang_toggle],
-        outputs=[result_output, report_state, pdf_path_state, save_pdf_btn, save_status],
+        outputs=[result_output, report_state, pdf_path_state, save_pdf_btn, web_download_btn, save_status],
     )
 
     save_pdf_btn.click(
@@ -365,27 +373,28 @@ def find_free_port() -> int:
 
 
 if __name__ == "__main__":
-    port = find_free_port()
-
-    server_thread = threading.Thread(
-        target=lambda: demo.launch(
-            server_name="127.0.0.1",
-            server_port=port,
-            inbrowser=False,
-            quiet=True,
-            prevent_thread_lock=True,
-        ),
-        daemon=True,
-    )
-    server_thread.start()
-
-    time.sleep(1.5)
-
-    webview.create_window(
-        title="CareAudit — Hospital Bill & Insurance Claim Helper",
-        url=f"http://127.0.0.1:{port}",
-        width=980,
-        height=820,
-        min_size=(760, 620),
-    )
-    webview.start()
+    if IS_CLOUD:
+        demo.launch()
+    else:
+        import webview
+        port = find_free_port()
+        server_thread = threading.Thread(
+            target=lambda: demo.launch(
+                server_name="127.0.0.1",
+                server_port=port,
+                inbrowser=False,
+                quiet=True,
+                prevent_thread_lock=True,
+            ),
+            daemon=True,
+        )
+        server_thread.start()
+        time.sleep(1.5)
+        webview.create_window(
+            title="CareAudit — Hospital Bill & Insurance Claim Helper",
+            url=f"http://127.0.0.1:{port}",
+            width=980,
+            height=820,
+            min_size=(760, 620),
+        )
+        webview.start()

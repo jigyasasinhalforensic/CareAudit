@@ -3,4 +3,4 @@ google-genai
 python-dotenv
 pydantic
 reportlab
-pywebview
+pywebview; sys_platform == "win32"
